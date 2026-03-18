@@ -14,82 +14,107 @@ class AdminDashboardTab extends StatefulWidget {
 }
 
 class _AdminDashboardTabState extends State<AdminDashboardTab> {
-  String _selectedCategory = "ยอดขาย"; // สถานะเริ่มต้น (ต้องสอดคล้องกับ switch)
+  String _selectedCategory = "ยอดขาย";
 
   @override
   Widget build(BuildContext context) {
+    // ดึงข้อมูล jobs แยก
     return StreamBuilder(
-      stream: FirebaseDatabase.instance.ref().onValue,
-      builder: (context, AsyncSnapshot<DatabaseEvent> snapshot) {
-        if (!snapshot.hasData || snapshot.data!.snapshot.value == null) {
-          return const Center(child: CircularProgressIndicator());
-        }
+      stream: FirebaseDatabase.instance.ref('jobs').onValue,
+      builder: (context, AsyncSnapshot<DatabaseEvent> jobsSnapshot) {
+        // ดึงข้อมูล users แยก
+        return StreamBuilder(
+          stream: FirebaseDatabase.instance.ref('users').onValue,
+          builder: (context, AsyncSnapshot<DatabaseEvent> usersSnapshot) {
+            // แสดง loading เฉพาะตอนยังไม่มี snapshot เลย
+            if (jobsSnapshot.connectionState == ConnectionState.waiting &&
+                usersSnapshot.connectionState == ConnectionState.waiting) {
+              return const Center(child: CircularProgressIndicator());
+            }
 
-        Map data = snapshot.data!.snapshot.value as Map;
+            Map jobs = {};
+            Map users = {};
 
-        return SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            children: [
-              // --- แถวของ Stat Cards ---
-              Row(
+            if (jobsSnapshot.hasData &&
+                jobsSnapshot.data!.snapshot.value != null) {
+              jobs = jobsSnapshot.data!.snapshot.value as Map;
+            }
+            if (usersSnapshot.hasData &&
+                usersSnapshot.data!.snapshot.value != null) {
+              users = usersSnapshot.data!.snapshot.value as Map;
+            }
+
+            Map data = {
+              'jobs': jobs,
+              'users': users,
+            };
+
+            return SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Column(
                 children: [
-                  StatCard(
-                    title: 'ยอดขายรวม',
-                    value: _calculateTotalRevenue(data['jobs'] ?? {}),
-                    color: Colors.teal,
-                    icon: Icons.account_balance_wallet,
-                    isSelected: _selectedCategory == "ยอดขาย",
-                    onTap: () => setState(() => _selectedCategory = "ยอดขาย"),
+                  // --- แถวของ Stat Cards ---
+                  Row(
+                    children: [
+                      StatCard(
+                        title: 'ยอดขายรวม',
+                        value: _calculateTotalRevenue(jobs),
+                        color: Colors.teal,
+                        icon: Icons.account_balance_wallet,
+                        isSelected: _selectedCategory == "ยอดขาย",
+                        onTap: () =>
+                            setState(() => _selectedCategory = "ยอดขาย"),
+                      ),
+                      const SizedBox(width: 12),
+                      StatCard(
+                        title: 'ออเดอร์เดือนนี้',
+                        value: '${_countMonthlyOrders(jobs)} รายการ',
+                        color: Colors.purple[300]!,
+                        icon: Icons.trending_up,
+                        isSelected: _selectedCategory == "ออเดอร์",
+                        onTap: () =>
+                            setState(() => _selectedCategory = "ออเดอร์"),
+                      ),
+                      const SizedBox(width: 12),
+                      StatCard(
+                        title: 'จำนวนงานรวม',
+                        value: '${jobs.length}',
+                        color: Colors.orange,
+                        icon: Icons.shopping_cart,
+                        isSelected: _selectedCategory == "งาน",
+                        onTap: () =>
+                            setState(() => _selectedCategory = "งาน"),
+                      ),
+                      const SizedBox(width: 12),
+                      StatCard(
+                        title: 'จำนวนสมาชิก',
+                        value: '${users.length}',
+                        color: Colors.red[400]!,
+                        icon: Icons.people,
+                        isSelected: _selectedCategory == "สมาชิก",
+                        onTap: () =>
+                            setState(() => _selectedCategory = "สมาชิก"),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 12),
-                  StatCard(
-                    title: 'ออเดอร์เดือนนี้',
-                    value: '${_countMonthlyOrders(data['jobs'] ?? {})} รายการ',
-                    color: Colors.purple[300]!,
-                    icon: Icons.trending_up,
-                    isSelected: _selectedCategory == "ออเดอร์",
-                    onTap: () => setState(() => _selectedCategory = "ออเดอร์"),
-                  ),
-                  const SizedBox(width: 12),
-                  StatCard(
-                    title: 'จำนวนงานรวม',
-                    value: '${(data['jobs'] as Map?)?.length ?? 0}',
-                    color: Colors.orange,
-                    icon: Icons.shopping_cart,
-                    isSelected: _selectedCategory == "งาน",
-                    onTap: () => setState(() => _selectedCategory = "งาน"),
-                  ),
-                  const SizedBox(width: 12),
-                  StatCard(
-                    title: 'จำนวนสมาชิก',
-                    value: '${(data['users'] as Map?)?.length ?? 0}',
-                    color: Colors.red[400]!,
-                    icon: Icons.people,
-                    isSelected: _selectedCategory == "สมาชิก",
-                    onTap: () => setState(() => _selectedCategory = "สมาชิก"),
-                  ),
+                  const SizedBox(height: 30),
+
+                  // --- ส่วนแสดงผลเนื้อหา (Dynamic View) ---
+                  _buildActiveView(data),
                 ],
               ),
-              const SizedBox(height: 30),
-
-              // --- ส่วนแสดงผลเนื้อหา (Dynamic View) ---
-              _buildActiveView(data),
-            ],
-          ),
+            );
+          },
         );
       },
     );
   }
 
-  // ในไฟล์ admin_dashboard_tab.dart
   Widget _buildActiveView(Map data) {
     switch (_selectedCategory) {
       case "ยอดขาย":
-        return const RevenueView(
-            jobs: {}); // *** แก้ไขบรรทัดนี้เพื่อส่งข้อมูล jobs ทั้งหมดเข้าไปด้วย ***
+        return RevenueView(jobs: data['jobs'] ?? {});
       case "ออเดอร์":
-        // *** แก้ไขบรรทัดนี้เพื่อส่งข้อมูล users ทั้งหมดเข้าไปด้วย ***
         return OrderView(
             jobs: data['jobs'] ?? {}, allUsers: data['users'] ?? {});
       case "งาน":
